@@ -1,22 +1,14 @@
 # SD Adapters Compatibility Plan
 
 ## Overview
-This document outlines the plan to modify CubeBoot to support loading games from standard SD adapters (SDGecko, SD2SP2) instead of FlippyDrive, by leveraging the existing FatFs implementation instead of creating new stdio-based code.
+This document outlines the implementation plan to modify CubeBoot to support loading games from standard SD adapters (SDGecko, SD2SP2) instead of FlippyDrive, using the UFF abstraction layer to maintain compatibility with both backends.
 
-## Current State Analysis
+## Current State
 
 ### UFF (Unified File Functions) Architecture
-The project uses UFF as an abstraction layer that supports multiple backends:
-- **USE_FAT_PFF**: Petit FatFs (minimal implementation)
-- **USE_FAT_FATFS**: Full FatFs implementation (already exists!)
-- **USE_FAT_LIBFAT**: libfat with stdio (partial implementation)
+The project uses UFF as an abstraction layer with multiple backends:
+- **USE_FAT_LIBFAT**: libfat with stdio (partial implementation exists in `uff.c` lines 3-75)
 - **USE_FAT_LIBFLIPPY**: FlippyDrive DVD interface (currently active)
-
-### Key Discovery
-The project **already has a working FatFs implementation** in `uff.c` (lines 77-116) that:
-- Uses standard FatFs functions (`f_mount`, `f_open`, `f_read`, etc.)
-- Maintains file state properly (unlike the libfat version)
-- Is more efficient than the stdio implementation
 
 ### DVD Operations Currently Used
 1. **File Operations** (via UFF interface):
@@ -33,24 +25,42 @@ The project **already has a working FatFs implementation** in `uff.c` (lines 77-
 
 ## Implementation Plan
 
-### Phase 1: Switch to FatFs Backend
-**Goal**: Change the default filesystem backend from FlippyDrive to FatFs
+### Phase 0: Make UFF Available to patches/
+
+Since patches/ is compiled separately from cubeboot/, we need to share UFF code. Options:
+
+**Option A: Create common/ directory** (Recommended)
+```
+cubeboot/
+├── common/
+│   ├── uff.c
+│   └── uff.h
+├── cubeboot/
+│   └── Makefile (add ../common to SOURCES)
+└── patches/
+    └── Makefile (add ../common to SOURCES)
+```
+
+**Option B: Copy UFF to patches/**
+- Duplicate uff.c/uff.h in patches/source/
+- Maintain two copies (error-prone)
+
+### Phase 1: Switch to libfat Backend
 
 1. **Update config.h**:
    ```c
    // #define USE_FAT_LIBFLIPPY  // Comment out
-   #define USE_FAT_FATFS         // Enable FatFs
+   #define USE_FAT_LIBFAT        // Enable libfat
    ```
 
-2. **Verify FatFs implementation works**:
-   - Test basic file operations with existing code
-   - Ensure SD card mounting works properly
-   - Check that `cubeboot.ini` loads correctly
+2. **Fix libfat implementation in uff.c**:
+   - Current implementation opens/closes file for each operation
+   - Implement proper file handle caching
+   - Ensure `fatMountSimple()` works with SD device detection
 
-### Phase 2: Extend UFF Interface for Directory Operations
-**Goal**: Add missing directory operations to the UFF abstraction
+### Phase 2: Extend UFF Interface
 
-1. **Add new functions to uff.h**:
+1. **Add to uff.h**:
    ```c
    FRESULT uf_mkdir(const char* path);
    FRESULT uf_unlink(const char* path);
@@ -60,111 +70,105 @@ The project **already has a working FatFs implementation** in `uff.c` (lines 77-
    FRESULT uf_stat(const char* path, FILINFO* fno);
    ```
 
-2. **Implement FatFs versions in uff.c**:
-   - Map directly to FatFs functions: `f_mkdir`, `f_unlink`, `f_opendir`, etc.
-   - Ensure proper error code mapping
-   - Fix `uf_write()` to use `f_write()` instead of returning error
+2. **Implement in uff.c using libfat**:
+   - Use POSIX functions: `mkdir()`, `unlink()`, `opendir()`, `readdir()`
+   - Map errno to FRESULT codes
+   - Fix `uf_write()` to use `fwrite()`
 
 ### Phase 3: Replace Direct DVD Calls
-**Goal**: Remove all direct DVD function calls outside of UFF
 
-1. **Update sram.c**:
+1. **Update cubeboot/source/sram.c**:
    - Replace `dvd_custom_mkdir()` with `uf_mkdir()`
-   - Replace direct DVD file operations with UFF equivalents
-   - Update Swiss config management
+   - Replace direct DVD operations with UFF equivalents
 
-2. **Search and replace all DVD calls**:
-   - Find all instances of `dvd_custom_*` functions
-   - Replace with appropriate `uf_*` equivalents
-   - Update error handling to match FRESULT codes
+2. **Major patches/ directory changes**:
 
-### Phase 4: Handle SD Card Device Detection
-**Goal**: Ensure proper SD adapter support
+   **games.c** (~500 lines):
+   - `gm_list_files()`: Change from `dvd_custom_readdir()` to `uf_opendir()`/`uf_readdir()`
+   - `gm_load_banner()`: Change from `dvd_custom_open()` to `uf_open()`
+   - Change from `dvd_threaded_read()` to `uf_read()`
+   - Update all file operations to use UFF directly
 
-1. **Update sd.c device detection**:
-   - FatFs needs proper disk I/O layer for different SD adapters
-   - Verify SDGecko A/B and SD2SP2 detection works
-   - Update `ffshim.c` if needed for device switching
+   **boot.c**:
+   - Change game loading from DVD commands to UFF operations
+   - Use `uf_read()` for loading game data
 
-2. **Test mounting process**:
-   - Ensure `uf_mount()` properly initializes FatFs with correct device
-   - Verify device switching works if multiple SD cards present
+   **dolphin_dvd.c**:
+   - Update `get_game_info()` to use `uf_open()`/`uf_read()` instead of DVD operations
+   - Parse GameCube disc headers using UFF
+
+   **Remove/Deprecate**:
+   - flippy_sync.c and dvd_threaded.c become obsolete in patches/
+   - UFF handles the abstraction - if compiled with USE_FAT_LIBFLIPPY, UFF will call DVD functions internally
+
+### Phase 4: SD Card Device Detection
+
+1. **Verify sd.c**:
+   - Current code already detects SDGecko A/B and SD2SP2
+   - Device is passed to `fatMountSimple("sd", device)`
+
+2. **Ensure mounting**:
+   - `uf_mount()` must call `fatMountSimple()` with correct device
+   - Verify device switching for multiple SD cards
 
 ### Phase 5: Conditional Compilation
-**Goal**: Maintain both implementations for compatibility
 
-1. **Keep FlippyDrive code isolated**:
-   - Use `#ifdef USE_FAT_LIBFLIPPY` guards
-   - Allow switching between implementations at compile time
+- Use `#ifdef USE_FAT_LIBFLIPPY` guards
+- Allow compile-time switching between implementations
 
-2. **Create build configurations**:
-   - Default build uses FatFs for SD adapters
-   - Special build for FlippyDrive support if needed
+### Phase 6: Testing
 
-### Phase 6: Testing & Verification
-**Goal**: Ensure everything works correctly
-
-1. **Test on real hardware**:
-   - SDGecko in slot A
-   - SDGecko in slot B  
+1. **Hardware**:
+   - SDGecko A/B
    - SD2SP2
-   - Various SD card sizes and formats
 
-2. **Verify functionality**:
-   - Loading cubeboot.ini settings
-   - Loading custom PNG logos
-   - Game detection and loading (if applicable)
-   - Swiss configuration management
+2. **Functionality**:
+   - cubeboot.ini loading
+   - PNG logo loading
+   - Game detection and loading
+   - Swiss config management
 
-## Technical Considerations
+## Key Implementation Details
 
-### Advantages of Using FatFs Over libfat:
+### Data Structure Mapping
+- `file_entry_t`: 288-byte structure with name, type, size, timestamps
+- `file_status_t`: Contains result, file size (big-endian), file descriptor
+- UFF will handle conversion between FlippyDrive and libfat formats internally
 
-1. **Already Implemented**: The FatFs backend already exists and just needs to be enabled
-2. **Better Architecture**: FatFs maintains file state properly, unlike the libfat implementation that opens/closes on each operation
-3. **Full Feature Set**: FatFs provides all needed directory operations out of the box
-4. **Proven Solution**: FatFs is widely used in embedded systems and well-tested
-
-### Key Implementation Details:
-
-1. **Disk I/O Layer**: FatFs uses `ffshim.c` to interface with libogc's card functions
-2. **Device Selection**: The `iface` variable in `ffshim.c` determines which SD adapter to use
-3. **Memory Alignment**: FatFs handles alignment internally, no special handling needed
-4. **Error Codes**: FatFs FRESULT codes already match the UFF interface
+### UFF Backend Notes
+- libfat backend uses POSIX API internally but exposed through UFF interface
+- Mount point handled by UFF layer
+- File handle caching to be implemented in UFF libfat backend
+- All patches/ code will use UFF functions, maintaining compatibility with both backends
 
 ## Summary
 
-### Why This Approach Works:
+### Expected Effort
 
-1. **Minimal Code Changes**: We're leveraging existing FatFs implementation instead of writing new code
-2. **Proven Solution**: FatFs backend has been in the codebase but just not actively used
-3. **Clean Architecture**: UFF abstraction makes switching backends trivial
-4. **Maintains Compatibility**: Can keep both FlippyDrive and FatFs implementations
-
-### Expected Effort:
-
-- **Phase 1**: Simply changing one #define in config.h
-- **Phase 2**: ~200 lines of code to add directory operations to UFF
-- **Phase 3**: Find and replace DVD function calls (mostly mechanical work)
+- **Phase 0**: Move UFF to common/ directory (~30 minutes)
+- **Phase 1**: Change config.h and fix file handle management (~50 lines)
+- **Phase 2**: Add directory operations to UFF (~200 lines)
+- **Phase 3**: Major patches/ directory modifications:
+  - games.c: ~500 lines to switch from DVD calls to UFF calls
+  - boot.c: ~100 lines to use UFF for game loading
+  - dolphin_dvd.c: ~100 lines for UFF operations
+  - Remove dependency on flippy_sync.c/dvd_threaded.c in patches/
 - **Phase 4-6**: Testing and verification
 
-### Risks and Mitigations:
+### Implementation Priorities
 
-1. **Risk**: FatFs implementation might have bitrotted
-   - **Mitigation**: Test immediately after Phase 1
+1. Create common/ directory and move UFF there
+2. Update both Makefiles to include common/
+3. Change `config.h` to use `USE_FAT_LIBFAT`
+4. Fix file handle caching in UFF libfat backend
+5. Add directory operations to UFF interface
+6. Modify patches/ implementations to use UFF directly
+7. Test on SDGecko A/B and SD2SP2
 
-2. **Risk**: Missing directory operations might be complex
-   - **Mitigation**: FatFs provides these functions, just need thin wrappers
+### Critical Notes
 
-3. **Risk**: Performance differences from FlippyDrive
-   - **Mitigation**: FatFs is well-optimized for embedded systems
-
-## Next Steps
-
-1. Change `config.h` to use `USE_FAT_FATFS`
-2. Test basic functionality (loading cubeboot.ini)
-3. Add directory operations to UFF interface
-4. Replace direct DVD calls with UFF calls
-5. Test on all SD adapter types
-
-This approach is much simpler than originally anticipated because we're building on existing infrastructure rather than creating new implementations.
+- UFF must be shared between cubeboot/ and patches/ via common/ directory
+- Implementations in patches/ use UFF directly, not DVD functions
+- UFF internally routes to appropriate backend (libflippy calls DVD, libfat calls POSIX)
+- flippy_sync.c/dvd_threaded.c remain available for UFF's libflippy backend
+- Single codebase works for both FlippyDrive and SD adapters
