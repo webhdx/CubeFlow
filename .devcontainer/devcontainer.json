@@ -1,0 +1,65 @@
+{
+    "name": "CubeBoot Development",
+    "build": {
+        "dockerfile": "Dockerfile",
+        "context": "."
+    },
+    
+    // Features to add to the dev container
+    "features": {
+        "ghcr.io/devcontainers/features/common-utils:2": {
+            "installZsh": true,
+            "configureZshAsDefaultShell": true,
+            "installOhMyZsh": true,
+            "username": "vscode",
+            "userUid": "1000",
+            "userGid": "1000"
+        }
+    },
+
+    // Configure tool-specific properties
+    "customizations": {
+        "vscode": {
+            "settings": {
+                "terminal.integrated.defaultProfile.linux": "zsh",
+                "editor.formatOnSave": false,
+                "files.associations": {
+                    "*.h": "c",
+                    "*.c": "c",
+                    "*.s": "asm",
+                    "*.ld": "linkerscript"
+                },
+                "C_Cpp.default.includePath": [
+                    "/opt/devkitpro/libogc2/include",
+                    "/opt/devkitpro/devkitPPC/powerpc-eabi/include",
+                    "${workspaceFolder}/cubeboot/include",
+                    "${workspaceFolder}/patches/include",
+                    "${workspaceFolder}/entry/include",
+                    "${workspaceFolder}/common"
+                ]
+            },
+            "extensions": [
+                "ms-vscode.cpptools",
+                "ms-vscode.makefile-tools",
+                "dan-c-underwood.arm",
+                "zixuanwang.linkerscript"
+            ]
+        }
+    },
+
+    // Use 'postCreateCommand' to run commands after the container is created
+    "postCreateCommand": "echo 'CubeBoot DevContainer with libfat ready!'",
+
+    // Mounts
+    "mounts": [
+        // Persist zsh history
+        "source=${localEnv:HOME}${localEnv:USERPROFILE}/.zsh_history,target=/home/vscode/.zsh_history,type=bind,consistency=cached"
+    ],
+
+    // Run as non-root user
+    "remoteUser": "vscode",
+    
+    // Workspace folder
+    "workspaceFolder": "/workspace",
+    "workspaceMount": "source=${localWorkspaceFolder},target=/workspace,type=bind,consistency=cached"
+}
