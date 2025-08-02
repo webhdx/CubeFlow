@@ -113,3 +113,6 @@ The patches system uses version-specific linker scripts to ensure compatibility 
 - **sd_adapters**: Development branch tracking custom-loader-menu
 
 The custom-loader-menu branch represents a major expansion of the project's scope, transforming it from a simple boot animation customizer into a full game loading solution that leverages the original IPL's rendering functions to maintain an authentic GameCube experience while adding modern convenience features.
+
+## Additional Documentation
+- See `docs/cubeboot-architecture.md` for detailed boot flow and patching mechanism
