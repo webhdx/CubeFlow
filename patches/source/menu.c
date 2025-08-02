@@ -525,7 +525,7 @@ __attribute_used__ void custom_gameselect_menu(u8 broken_alpha_0, u8 alpha_1, u8
     GXColor white = {0xFF, 0xFF, 0xFF, ui_alpha};
 
     // text
-    draw_text("cubeboot loader", 20, 20, 4, &white);
+    draw_text("PicoBoot v0.5.1", 20, 20, 4, &white);
 
     // icons
     for (int pass = 0; pass < 2; pass++) {

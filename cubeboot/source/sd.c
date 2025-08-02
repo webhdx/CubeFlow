@@ -5,6 +5,7 @@
 #include <sdcard/card_io.h>
 #include <sdcard/gcsd.h>
 #include <ogc/dvd.h>
+#include <ogc/timesupp.h>
 #include "gcm.h"
 
 #include "uff.h"
@@ -14,11 +15,11 @@
 #include "halt.h"
 #include "helpers.h"
 
-#if 0
+
 #ifndef USE_FAT_PFF
 typedef uint64_t LBA_t;
 typedef unsigned char BYTE;
-#include "fatfs/diskio.h"
+
 #endif
 
 #define countof(a) (sizeof(a)/sizeof(a[0]))
@@ -73,7 +74,7 @@ static int check_available_devices() {
         if (i < MAX_DRIVE)
             sdgecko_setSpeed(i, EXI_SPEED32MHZ);
 
-        if (driver->startup() && driver->isInserted()) {
+        if (driver->startup(driver) && driver->isInserted(driver)) {
             // set driver for fatfs
             current_device_index = i;
             current_device = driver;
@@ -118,7 +119,7 @@ int unmount_current_device() {
             return SD_FAIL;
         }
     }
-    if (current_device != NULL && !current_device->shutdown()) {
+    if (current_device != NULL && !current_device->shutdown(current_device)) {
         iprintf("Failed to unmount %s\n", current_dev_name);
     }
     current_device = NULL;
@@ -140,7 +141,6 @@ const char *get_current_dev_name() {
 const DISC_INTERFACE *get_current_device() {
     return current_device;
 }
-#endif
 
 int get_file_size(char *path) {
     PATH_FIX(path);

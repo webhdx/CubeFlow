@@ -168,11 +168,21 @@ int main(int argc, char **argv) {
 
     // setup settings
     iprintf("Loading settings\n");
-    load_settings();
 
+    if (mount_available_device() != SD_OK) {
+        iprintf("Could not find an inserted SD card\n");
+    }
+
+    if (is_device_mounted()) {
+        load_settings();
+        iprintf("Settings loaded\n");
+    }
+
+    iprintf("Attempting to set sram Swiss\n");
     // fix sram
-    set_sram_swiss(true);
-    create_swiss_config();
+    //set_sram_swiss(true);
+    iprintf("Attempting to create Swiss config\n");
+    //create_swiss_config();
 
 //// fun stuff
 

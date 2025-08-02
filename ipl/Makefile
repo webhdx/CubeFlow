@@ -37,7 +37,7 @@ TRAMPOLINE	:=	data/cubeboot.dol
 CFLAGS	= -O3 -Wall $(MACHDEP) $(INCLUDE) -Wa,-mregnames
 CXXFLAGS	=	$(CFLAGS)
 
-LDFLAGS	=	$(DEVKITPPC)/powerpc-eabi/lib/crt0.o $(MACHDEP) -Wl,-Map,$(notdir $@).map -T$(PWD)/ipl.ld --specs=nosys.specs -Wl,--print-gc-section  -Wl,--defsym,memset=_memset -nostdlib
+LDFLAGS	=	$(DEVKITPPC)/powerpc-eabi/lib/crt0.o $(MACHDEP) -Wl,-Map,$(notdir $@).map -T$(PROJDIR)/ipl.ld --specs=nosys.specs -Wl,--print-gc-section  -Wl,--defsym,memset=_memset -nostdlib
 #---------------------------------------------------------------------------------
 # any extra libraries we wish to link with the project
 #---------------------------------------------------------------------------------
